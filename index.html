@@ -85,7 +85,12 @@
     .brand-logo { width: min(290px, 78vw); height: auto; margin: auto; }
 
     /* HERO */
-    .hero { color: var(--white); background: var(--navy); position: relative; isolation: isolate; padding: 3rem 0 4.5rem; }
+    .hero {
+      color: var(--white); background: var(--navy); position: relative; isolation: isolate; padding: 3rem 0 4.5rem;
+      /* Contém o círculo decorativo sem ampliar a página ou limitar o zoom do navegador. */
+      overflow: hidden;
+      overflow: clip;
+    }
     .hero::before {
       content: ""; position: absolute; z-index: -1; width: 620px; height: 620px;
       top: -330px; right: -350px; border: 1px solid rgba(5, 219, 242, .45); border-radius: 50%;
@@ -576,7 +581,7 @@
         <p class="eyebrow">Quem estuda percebe a diferença</p>
         <h2 class="section-title" id="depoimentos">Resultados e mensagens de quem já aprendeu com o Professor Leonardo.</h2>
         <p class="section-intro">Aulas claras, questões resolvidas e acompanhamento que transformam insegurança em evolução real.</p>
-        <div class="testimonial-layout">
+        <div class="testimonial-layout" data-clarity-mask="true">
           <article class="testimonial-featured">
             <img class="testimonial-photo" src="assets/imagem-02.jpg" width="1290" height="898" alt="Mensagem de aluna aprovada no concurso SES/SE" loading="lazy">
             <div class="featured-copy">
@@ -753,7 +758,7 @@
   </dialog>
 
   <aside class="cookie-banner" id="cookie-banner" aria-label="Preferências de cookies" role="dialog">
-    <p>Usamos cookies opcionais do Google Analytics para entender a navegação e do Meta Pixel para medir campanhas e apoiar anúncios. Ao aceitar, você autoriza os dois serviços; ao recusar, ambos permanecem desativados. Altere sua escolha em “Preferências de cookies” no rodapé. Leia a <a href='/politica-de-privacidade'>Política de Privacidade</a>.</p>
+    <p>Com sua autorização, usamos Microsoft Clarity para mapas de calor e gravações de interação, Google Analytics para medir a navegação e Meta Pixel para medir campanhas. Os três serviços ficam desativados até você clicar em “Aceitar cookies”. Você pode recusar sem perder acesso ao site e mudar sua escolha em “Preferências de cookies” no rodapé. Leia a <a href='/politica-de-privacidade'>Política de Privacidade</a>.</p>
     <div class="cookie-actions">
       <button class="cookie-button cookie-button--accept" type="button" data-cookie-choice="accepted">Aceitar cookies</button>
       <button class="cookie-button cookie-button--reject" type="button" data-cookie-choice="rejected">Recusar cookies opcionais</button>
@@ -840,9 +845,10 @@
     }
   </script>
   <script>
-    /* Os scripts externos só são carregados após consentimento para sua finalidade. */
+    /* Clarity, Google Analytics e Meta Pixel só carregam após aceite válido. */
     const META_PIXEL_ID = '5888673661222421';
     const GOOGLE_ANALYTICS_ID = 'G-1ZLJ39D2EL';
+    const CLARITY_PROJECT_ID = 'zv4w121qhw';
 
     const cookieBanner = document.getElementById('cookie-banner');
     const privacyModal = document.getElementById('privacy-modal');
@@ -891,7 +897,7 @@
       }
     }
 
-    const COOKIE_CHOICE_KEY = 'leonardo-cookie-choice-v3';
+    const COOKIE_CHOICE_KEY = 'leonardo-cookie-choice-v4';
     const COOKIE_CHOICE_DURATION = 180 * 24 * 60 * 60 * 1000;
     const safelyReadCookieChoice = () => {
       try {
@@ -908,6 +914,7 @@
         localStorage.setItem(COOKIE_CHOICE_KEY, JSON.stringify({ ...choice, at: Date.now() }));
         localStorage.removeItem('leonardo-cookie-choice');
         localStorage.removeItem('leonardo-cookie-choice-v2');
+        localStorage.removeItem('leonardo-cookie-choice-v3');
       } catch (_) { /* armazenamento indisponível */ }
     };
 
@@ -917,7 +924,7 @@
       if (domain === 'profleonardoandrade.com.br' || domain.endsWith('.profleonardoandrade.com.br')) {
         domains.push('.profleonardoandrade.com.br');
       }
-      const names = kind === 'marketing' ? ['_fbp', '_fbc'] : [
+      const names = kind === 'clarity' ? ['_clck', '_clsk'] : kind === 'marketing' ? ['_fbp', '_fbc'] : [
         '_ga', '_ga_' + GOOGLE_ANALYTICS_ID.slice(2),
         ...document.cookie.split(';').map((cookie) => cookie.trim().split('=')[0]).filter((name) => /^_ga(?:_|$)/.test(name))
       ];
@@ -941,12 +948,19 @@
     let currentCookieChoice = savedCookieChoice || { analytics: false, marketing: false };
     let analyticsActive = false;
     let marketingActive = false;
+    let clarityActive = false;
     window.dataLayer = window.dataLayer || [];
     window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
     window.gtag('consent', 'default', {
       analytics_storage: 'denied', ad_storage: 'denied',
       ad_user_data: 'denied', ad_personalization: 'denied'
     });
+    /* A fila local não envia dados. O script remoto do Clarity só carrega após aceite.
+       A negativa padrão antecede qualquer autorização; Microsoft Ads permanece negado. */
+    window.clarity = window.clarity || function () {
+      (window.clarity.q = window.clarity.q || []).push(arguments);
+    };
+    window.clarity('consentv2', { analytics_Storage: 'denied', ad_Storage: 'denied' });
 
     const applyTrackingConsent = (choice) => {
       currentCookieChoice = choice;
@@ -955,8 +969,18 @@
         analytics_storage: choice.analytics ? 'granted' : 'denied',
         ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied'
       });
+      window.clarity('consentv2', {
+        analytics_Storage: choice.analytics ? 'granted' : 'denied',
+        ad_Storage: 'denied'
+      });
+      if (!choice.analytics) clearTrackingCookies('clarity');
       if (!choice.analytics) clearTrackingCookies('analytics');
       if (!choice.marketing) clearTrackingCookies('marketing');
+
+      if (choice.analytics && !clarityActive && /^[a-z0-9]+$/i.test(CLARITY_PROJECT_ID)) {
+        clarityActive = true;
+        loadScript('https://www.clarity.ms/tag/' + CLARITY_PROJECT_ID);
+      }
 
       if (choice.analytics && !analyticsActive && /^G-[A-Z0-9]+$/i.test(GOOGLE_ANALYTICS_ID)) {
         analyticsActive = true;
@@ -1014,7 +1038,7 @@
     });
 
     const saveCookieChoice = (choice) => {
-      const shouldReload = (analyticsActive && !choice.analytics) || (marketingActive && !choice.marketing);
+      const shouldReload = ((analyticsActive || clarityActive) && !choice.analytics) || (marketingActive && !choice.marketing);
       safelySaveCookieChoice(choice);
       applyTrackingConsent(choice);
       cookieBanner.classList.remove('is-visible');
